@@ -2,7 +2,7 @@
 
 本文档整理了当前工程已完成的合规配置，以及在 **App Store Connect** 网页后台可直接复制使用的元数据文案与打包步骤。
 
-**最新状态（2026-12-03）**：用户已确认先验证并上传最新修复至 TestFlight `1.0 (7)`，正式审核资料后补。本机重新运行 69 项测试通过，Swift 编译 0 警告，签名归档通过；上传结果见第十六节。正式商店版本仍关联 `1.0 (6)`，审核未提交，缺项见第十五节。
+**最新状态（2026-12-03）**：最新修复已推送 GitHub，TestFlight `1.0 (7)` 上传成功并通过 Apple 二进制验证，internal 自动关联 2 名测试员，测试说明已保存并重新打开核实。本机 69 项测试通过，Swift 编译 0 警告，发行包验签通过；详见第十六节。正式商店版本仍关联 `1.0 (6)`，按用户要求后补审核资料，未提交正式审核。
 
 ---
 
@@ -321,5 +321,10 @@ xcodebuild -exportArchive \
 - 包含今日一词操作时稳定当前词、单词优先池换词回退、难度候选统一、大字号布局与点按区域、训练入口复用及首页派生数据缓存。
 - iPhone 18 Pro 全量 69 项测试通过，0 失败、0 跳过、Swift 编译 0 警告。签名 Release arm64 归档、发行 IPA 导出与验签通过，Store profile 无设备列表且 `get-task-allow = false`；隐私双副本与打包资源一致，发行 plist 校验通过。
 - 默认字号与 accessibility-large 首页截图已重新生成并检查，统计格、标题、掌握度与双主按钮在大字号下纵向排列，文字可读。此检查不替代完整 VoiceOver 或真机验收。
-- IPA SHA-256：`491f4e4f765a680b17e9f981babce310354011f777e7709641427d87a6a72d9e`。GitHub 源码提交和 Apple 上传结果待后续记录。
+- IPA SHA-256：`491f4e4f765a680b17e9f981babce310354011f777e7709641427d87a6a72d9e`。二进制源码提交为 `02dc4ff68335ac42160d6497f5419edb1948142c`，已推送 GitHub main。
+- 2026-12-03 19:35:23（Asia/Taipei），Xcode 返回 `Upload succeeded` 与 `EXPORT SUCCEEDED`，Apple 已接收构建并开始处理。
+- Apple 二进制「已验证」、构建「准备提交」，服务端版本 1.0 (7)、Bundle ID、Team、最低 iOS 17.0、arm64、包含符号、非豁免加密为「否」及非调试权限均与发行包一致。
+- internal 内部群组自动关联 2 名测试员，简体中文测试说明保存后重新打开核实。未提交外部 Beta 或正式 App Store 审核，未更改正式商店关联构建或审核资料。
+- 构建 ID：`382d6146-d030-492f-a22f-e10b73785c0f`。[构建详情](https://appstoreconnect.apple.com/teams/87c2efdb-0337-4b83-b4bd-95ef36cb5a8d/apps/6837619955/testflight/ios/382d6146-d030-492f-a22f-e10b73785c0f)
+- 本机 69 项测试通过；[源码提交对应的 GitHub Actions](https://github.com/jackplus/words_killer/actions/runs/47096950381)在发布记录写入时仍在运行，未将云端结果计为通过。
 - 本轮证据保存于 `artifacts/testflight-2026-12-03-build7/`，不覆盖历史发布目录。未修改持久化模型、原词条 ID、既有偏好键名或正式商店提审设置。

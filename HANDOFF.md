@@ -299,3 +299,4 @@ xcodebuild test -scheme "Words killer" \
 - 用户明确要求先验证最新修复、提交推送 GitHub，再上传 TestFlight 1.0 (7)，正式审核资料后补。此次仅按确认递增构建号至 7，发行标识、签名配置与最低 iOS 17.0 保持一致。
 - 发布前重新运行 69 项测试，0 失败、0 跳过、Swift 编译 0 警告；签名 Release 归档、发行导出、IPA 验签与 Store profile 校验均通过，默认及大字号首页截图复查完成。
 - 本轮证据位于 `artifacts/testflight-2026-12-03-build7/`，上传结果见 `APP_STORE_CHECKLIST.md` 第十六节。正式商店仍保留关联构建 6 的待提交草稿。
+- 二进制源码 `02dc4ff` 已推送 GitHub main；2026-12-03 19:35:23（Asia/Taipei）Xcode 确认上传成功。Apple 二进制「已验证」、构建「准备提交」，internal 自动关联 2 名测试员，测试说明已保存并重新打开核实。云端回归在记录时尚未完成，正式审核继续后补。
