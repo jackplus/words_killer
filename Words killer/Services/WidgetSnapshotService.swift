@@ -146,32 +146,64 @@ enum DailyWordSelector {
     ) -> WordItem? {
         guard !words.isEmpty else { return nil }
 
-        let duePool = words.filter { word in
-            guard let progress = progressMap[word.id] else { return false }
-            return progress.reviewCount > 0 && progress.isDue(at: date)
-        }
-        let starredUnmasteredPool = words.filter { word in
-            guard let progress = progressMap[word.id] else { return false }
-            return progress.isFavorite && !progress.isMastered
-        }
-        let unseenPool = words.filter { (progressMap[$0.id]?.reviewCount ?? 0) == 0 }
-
-        let activePool: [WordItem]
-        if !duePool.isEmpty {
-            activePool = duePool
-        } else if !starredUnmasteredPool.isEmpty {
-            activePool = starredUnmasteredPool
-        } else if !unseenPool.isEmpty {
-            activePool = unseenPool
-        } else {
-            activePool = words
-        }
-
-        let sortedPool = activePool.sorted { $0.id < $1.id }
+        let sortedPool = activePool(from: words, progressMap: progressMap, date: date).sorted { $0.id < $1.id }
         let seed = stableHash(dayKey(for: date, calendar: calendar) + "|" + (sortedPool.first?.language.rawValue ?? ""))
         let shifted = Int(seed % UInt64(sortedPool.count)) + offset
         let normalizedIndex = ((shifted % sortedPool.count) + sortedPool.count) % sortedPool.count
         return sortedPool[normalizedIndex]
+    }
+
+    /// The word shown after tapping "换一个". Cycles through the current priority pool; when that pool
+    /// holds only one word (e.g. a single starred or due word), it walks the whole scope instead so the
+    /// button never gets stuck on the same word.
+    static func nextWord(
+        after currentID: String,
+        from words: [WordItem],
+        progressMap: [String: WordProgress],
+        date: Date = .now
+    ) -> WordItem? {
+        guard !words.isEmpty else { return nil }
+        let pool = activePool(from: words, progressMap: progressMap, date: date)
+        let candidates = (pool.count > 1 ? pool : words).sorted { $0.id < $1.id }
+        guard candidates.count > 1 else { return candidates.first }
+        if let index = candidates.firstIndex(where: { $0.id == currentID }) {
+            return candidates[(index + 1) % candidates.count]
+        }
+        return candidates.first { $0.id != currentID }
+    }
+
+    /// Limits Word of the Day candidates to the selected difficulty, while keeping every word the learner
+    /// has already studied (due reviews ignore difficulty). Falls back to the full scope when nothing matches.
+    static func candidates(
+        from words: [WordItem],
+        progressMap: [String: WordProgress],
+        difficulty: DifficultyLevel,
+        scope: DifficultyScope
+    ) -> [WordItem] {
+        let filtered = words.filter { word in
+            (progressMap[word.id]?.reviewCount ?? 0) > 0 || scope.includes(word.difficulty, selected: difficulty)
+        }
+        return filtered.isEmpty ? words : filtered
+    }
+
+    /// Priority: due words -> starred unmastered words -> unseen words -> all words in scope.
+    private static func activePool(
+        from words: [WordItem],
+        progressMap: [String: WordProgress],
+        date: Date
+    ) -> [WordItem] {
+        let duePool = words.filter { word in
+            guard let progress = progressMap[word.id] else { return false }
+            return progress.reviewCount > 0 && progress.isDue(at: date)
+        }
+        if !duePool.isEmpty { return duePool }
+        let starredUnmasteredPool = words.filter { word in
+            guard let progress = progressMap[word.id] else { return false }
+            return progress.isFavorite && !progress.isMastered
+        }
+        if !starredUnmasteredPool.isEmpty { return starredUnmasteredPool }
+        let unseenPool = words.filter { (progressMap[$0.id]?.reviewCount ?? 0) == 0 }
+        return unseenPool.isEmpty ? words : unseenPool
     }
 
     nonisolated private static func stableHash(_ text: String) -> UInt64 {
@@ -195,6 +227,7 @@ enum WidgetSnapshotBuilder {
         dailyGoal: Int,
         accentThemeRawValue: String,
         hideDailyWordTranslation: Bool,
+        dailyWordCandidates: [WordItem]? = nil,
         dailyWordOffset: Int = 0,
         now: Date = .now,
         calendar: Calendar = .current
@@ -212,7 +245,7 @@ enum WidgetSnapshotBuilder {
             now: now
         )
         let selectedWord = DailyWordSelector.selectDailyWord(
-            from: scopedWords,
+            from: dailyWordCandidates ?? scopedWords,
             progressMap: progressMap,
             date: now,
             calendar: calendar,

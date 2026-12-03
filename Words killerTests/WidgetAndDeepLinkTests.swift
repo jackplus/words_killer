@@ -218,11 +218,55 @@ struct WidgetAndDeepLinkTests {
         #expect(summary.masteryRatio == 0.25)
     }
 
-    private func makeWord(_ id: String) -> WordItem {
+    @Test("今日一词「换一个」：多词池内循环；单词池（如仅收藏 1 个）回退到全部范围，不会卡住")
+    func dailyWordNextWordCyclesAndEscapesSingleWordPool() throws {
+        let words = ["a", "b", "c", "d"].map { makeWord($0) }
+
+        // Unseen pool of 4: cycles in id order and wraps around.
+        #expect(DailyWordSelector.nextWord(after: "a", from: words, progressMap: [:], date: baseDate)?.id == "b")
+        #expect(DailyWordSelector.nextWord(after: "d", from: words, progressMap: [:], date: baseDate)?.id == "a")
+
+        // Starring one unseen word makes it the only member of the active pool.
+        let starredOnly: [String: WordProgress] = [
+            "c": WordProgress(wordID: "c", language: .english, masteryLevel: 0, reviewCount: 0, isFavorite: true)
+        ]
+        let today = try #require(DailyWordSelector.selectDailyWord(
+            from: words, progressMap: starredOnly, date: baseDate, calendar: utcCalendar
+        ))
+        #expect(today.id == "c")
+        let next = try #require(DailyWordSelector.nextWord(after: "c", from: words, progressMap: starredOnly, date: baseDate))
+        #expect(next.id != "c")
+
+        // A single-word scope has nothing else to show.
+        #expect(DailyWordSelector.nextWord(after: "a", from: [words[0]], progressMap: [:], date: baseDate)?.id == "a")
+        #expect(DailyWordSelector.nextWord(after: "a", from: [], progressMap: [:], date: baseDate) == nil)
+    }
+
+    @Test("今日一词候选：未学词按当前难度筛选，已学词跨难度保留，无匹配时回退全部范围")
+    func dailyWordCandidatesFollowSelectedDifficulty() {
+        let beginnerNew = makeWord("b-new", difficulty: .beginner)
+        let advancedNew = makeWord("adv-new", difficulty: .advanced)
+        let advancedStudied = makeWord("adv-studied", difficulty: .advanced)
+        let words = [beginnerNew, advancedNew, advancedStudied]
+        let progress: [String: WordProgress] = [
+            advancedStudied.id: WordProgress(wordID: advancedStudied.id, language: .english, masteryLevel: 2, reviewCount: 1)
+        ]
+
+        let exact = DailyWordSelector.candidates(from: words, progressMap: progress, difficulty: .beginner, scope: .exact)
+        #expect(Set(exact.map(\.id)) == [beginnerNew.id, advancedStudied.id])
+
+        let upToAdvanced = DailyWordSelector.candidates(from: words, progressMap: progress, difficulty: .advanced, scope: .upTo)
+        #expect(upToAdvanced.count == 3)
+
+        let noMatch = DailyWordSelector.candidates(from: [advancedNew], progressMap: [:], difficulty: .beginner, scope: .exact)
+        #expect(noMatch.map(\.id) == [advancedNew.id])
+    }
+
+    private func makeWord(_ id: String, difficulty: DifficultyLevel = .intermediate) -> WordItem {
         WordItem(
             id: id,
             language: .english,
-            difficulty: .intermediate,
+            difficulty: difficulty,
             term: "term-\(id)",
             pronunciation: "/tɜːrm/",
             translation: "释义-\(id)",

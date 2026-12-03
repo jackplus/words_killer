@@ -20,6 +20,8 @@ struct WidgetPreviewView: View {
 
     @AppStorage("selectedLanguage") private var selectedLanguageRawValue = TargetLanguage.english.rawValue
     @AppStorage("selectedStudyPackID") private var selectedStudyPackID = ""
+    @AppStorage("selectedDifficulty") private var selectedDifficultyRawValue = DifficultyLevel.beginner.rawValue
+    @AppStorage("difficultyScope") private var difficultyScopeRawValue = DifficultyScope.exact.rawValue
     @AppStorage("dailyGoal") private var dailyGoal = 20
     @AppStorage("accentTheme") private var accentThemeRawValue = AccentTheme.forest.rawValue
     @AppStorage("speechSpeed") private var speechSpeedRawValue = SpeechSpeed.normal.rawValue
@@ -79,6 +81,12 @@ struct WidgetPreviewView: View {
             dailyGoal: dailyGoal,
             accentThemeRawValue: accentThemeRawValue,
             hideDailyWordTranslation: hideDailyWordTranslation,
+            dailyWordCandidates: DailyWordSelector.candidates(
+                from: scope.words,
+                progressMap: Dictionary(uniqueKeysWithValues: allProgress.map { ($0.wordID, $0) }),
+                difficulty: DifficultyLevel(rawValue: selectedDifficultyRawValue) ?? .beginner,
+                scope: DifficultyScope(rawValue: difficultyScopeRawValue) ?? .exact
+            ),
             dailyWordOffset: dailyWordOffset
         )
     }

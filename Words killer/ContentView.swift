@@ -55,6 +55,7 @@ struct ContentView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @Environment(AppRouter.self) private var router: AppRouter?
 
     @Query private var allProgress: [WordProgress]
@@ -86,7 +87,12 @@ struct ContentView: View {
     @State private var todayNewCount = 0
     @State private var todayMistakeCount = 0
     @State private var todayError: String?
-    @State private var dailyWordOffset = 0
+    /// Word of the Day the learner explicitly kept (via 换一个 / 收藏 / 笔记), valid for one calendar day.
+    @State private var pinnedDailyWord: (id: String, dayKey: String)?
+    // Home dashboard data derived in `refreshToday()` rather than on every body evaluation.
+    @State private var homeScopeSummary = StudyScopeSummary(totalCount: 0, masteredCount: 0, learningCount: 0)
+    @State private var dailyCandidates: [WordItem] = []
+    @State private var dailyWordID: String?
     @State private var showsClassicTraining = false
     @State private var isShowingAudioSheet = false
     @State private var isShowingStrategyTip = false
@@ -253,13 +259,7 @@ struct ContentView: View {
         let currentProgress = currentWord.flatMap { currentProgressMap[$0.id] }
         let streak = streakDays
         let studiedToday = todayStudiedWords
-        let scopedWords = availableWords
-        let scopeSummary = StudyScopeSummary.compute(words: scopedWords, progressMap: currentProgressMap)
-        let spotlightWord = showsClassicTraining ? nil : DailyWordSelector.selectDailyWord(
-            from: scopedWords,
-            progressMap: currentProgressMap,
-            offset: dailyWordOffset
-        )
+        let spotlightWord = showsClassicTraining ? nil : resolvedSpotlightWord
 
         let screen = ZStack(alignment: .top) {
                 AppAmbientBackground()
@@ -283,7 +283,7 @@ struct ContentView: View {
                             }
                         }
 
-                        todayPanel(scopeSummary: scopeSummary)
+                        todayPanel(scopeSummary: homeScopeSummary)
 
                         if showsClassicTraining {
                             classicTrainingHeaderBar
@@ -309,12 +309,20 @@ struct ContentView: View {
                                     themeColor: themeColor,
                                     onNextWord: {
                                         selectionTrigger += 1
-                                        dailyWordOffset += 1
+                                        if let next = DailyWordSelector.nextWord(
+                                            after: spotlightWord.id,
+                                            from: dailyCandidates,
+                                            progressMap: currentProgressMap
+                                        ) {
+                                            pinDailyWord(next.id)
+                                        }
                                     },
                                     onToggleFavorite: {
+                                        pinDailyWord(spotlightWord.id)
                                         toggleFavorite(spotlightWord)
                                     },
                                     onEditNote: {
+                                        pinDailyWord(spotlightWord.id)
                                         noteEditingWord = spotlightWord
                                     },
                                     onOpenDetail: {
@@ -409,11 +417,17 @@ struct ContentView: View {
                 if scenePhase == .active && quizEntry == nil { refreshToday() }
             }
             .onChange(of: todayScope) {
-                dailyWordOffset = 0
+                pinnedDailyWord = nil
                 refreshToday()
             }
-            .onChange(of: selectedDifficultyRawValue) { refreshToday() }
-            .onChange(of: difficultyScopeRawValue) { refreshToday() }
+            .onChange(of: selectedDifficultyRawValue) {
+                pinnedDailyWord = nil
+                refreshToday()
+            }
+            .onChange(of: difficultyScopeRawValue) {
+                pinnedDailyWord = nil
+                refreshToday()
+            }
             .onChange(of: customWordsSignature) { refreshToday() }
         let progressScreen = preferenceScreen
             .onChange(of: allProgress.count) {
@@ -452,49 +466,90 @@ struct ContentView: View {
     private var practiceMenu: some View {
         Menu {
             Button {
-                showsClassicTraining.toggle()
-                if showsClassicTraining {
-                    if sessionQueue.isEmpty { startNewChallenge() }
-                    else { speakCurrentWordIfNeeded() }
-                } else {
-                    speechService.stop()
-                }
+                setFlashcardsVisible(!showsClassicTraining)
             } label: {
-                Label(showsClassicTraining ? "收起闪卡训练" : "闪卡训练", systemImage: "rectangle.stack")
+                Label(showsClassicTraining ? "收起闪卡" : "闪卡记忆", systemImage: "rectangle.stack")
             }
 
             Button {
-                if sessionQueue.isEmpty { startNewChallenge() }
-                guard !sessionQueue.isEmpty else {
-                    todayError = "当前筛选范围没有可用的练习词条。"
-                    return
-                }
-                quizEntry = .currentRound
-            } label: {
-                Label("词汇练习", systemImage: "pencil.and.outline")
-            }
-
-            Button {
-                quizEntry = .mistakes
-            } label: {
-                Label("错词专练", systemImage: QuizMode.mistakePractice.systemImage)
-            }
-
-            Button {
-                if sessionQueue.isEmpty { startNewChallenge() }
-                guard !sessionQueue.isEmpty else {
-                    todayError = "当前筛选范围没有可听学的词条。"
-                    return
-                }
-                audioController.startPlayback(words: sessionQueue, startIndex: currentIndex)
-                isShowingAudioSheet = true
+                openAudioLearning()
             } label: {
                 Label("随身听学", systemImage: "headphones")
+            }
+
+            Button {
+                openRoundQuiz()
+            } label: {
+                Label("速测与拼写", systemImage: "pencil.and.outline")
+            }
+
+            Button {
+                openMistakePractice()
+            } label: {
+                Label("错词专练", systemImage: QuizMode.mistakePractice.systemImage)
             }
         } label: {
             Image(systemName: "ellipsis.circle")
         }
         .accessibilityLabel("更多练习")
+    }
+
+    // MARK: - Practice entry points (shared by the toolbar menu and the home grid)
+
+    private func setFlashcardsVisible(_ visible: Bool) {
+        selectionTrigger += 1
+        withAnimation(MotionTokens.resolve(MotionTokens.snappy, reduceMotion: reduceMotion)) {
+            showsClassicTraining = visible
+        }
+        if visible {
+            if sessionQueue.isEmpty { startNewChallenge() }
+            else { speakCurrentWordIfNeeded() }
+        } else {
+            speechService.stop()
+        }
+    }
+
+    private func openAudioLearning() {
+        selectionTrigger += 1
+        if sessionQueue.isEmpty { startNewChallenge() }
+        guard !sessionQueue.isEmpty else {
+            todayError = "当前筛选范围没有可听学的词条。"
+            return
+        }
+        audioController.startPlayback(words: sessionQueue, startIndex: currentIndex)
+        isShowingAudioSheet = true
+    }
+
+    private func openRoundQuiz() {
+        selectionTrigger += 1
+        if sessionQueue.isEmpty { startNewChallenge() }
+        guard !sessionQueue.isEmpty else {
+            todayError = "当前筛选范围没有可用的练习词条。"
+            return
+        }
+        quizEntry = .currentRound
+    }
+
+    private func openMistakePractice() {
+        selectionTrigger += 1
+        quizEntry = .mistakes
+    }
+
+    // MARK: - Word of the Day
+
+    /// The pinned word (if still valid today) or the word picked during the last `refreshToday()`.
+    private var resolvedSpotlightWord: WordItem? {
+        if let pinnedDailyWord,
+           pinnedDailyWord.dayKey == DailyWordSelector.dayKey(for: .now),
+           let pinned = dailyCandidates.first(where: { $0.id == pinnedDailyWord.id }) {
+            return pinned
+        }
+        guard let dailyWordID else { return nil }
+        return dailyCandidates.first { $0.id == dailyWordID }
+    }
+
+    private func pinDailyWord(_ id: String) {
+        pinnedDailyWord = (id, DailyWordSelector.dayKey(for: .now))
     }
 
     private func practiceSheet(for entry: VocabularyQuizEntry) -> some View {
@@ -546,37 +601,26 @@ struct ContentView: View {
         let newWordsTitle = hasNewCheckpoint ? "继续背新词" : "背新词"
         let highlightReview = hasReviewCheckpoint || (!hasNewCheckpoint && canReview)
 
+        let isLargeText = dynamicTypeSize.isAccessibilitySize
+        let rowLayout = isLargeText
+            ? AnyLayout(VStackLayout(spacing: 10))
+            : AnyLayout(HStackLayout(spacing: 10))
+
+        // Language and difficulty already live in the top bar pill (which opens the same drawer),
+        // so the header only names the active pack.
         return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 8) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("今日学习")
-                        .font(.title2.weight(.bold))
-                    Text("\(selectedLanguage.title) · \(packTitle)")
-                        .font(.caption.weight(.medium))
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
-                }
-
-                Spacer(minLength: 8)
-
-                Button {
-                    selectionTrigger += 1
-                    withAnimation(MotionTokens.resolve(MotionTokens.snappy, reduceMotion: reduceMotion)) {
-                        isPreferenceExpanded.toggle()
-                    }
-                } label: {
-                    Label(selectedDifficulty.shortTitle, systemImage: "slider.horizontal.3")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(themeColor)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(themeColor.opacity(0.12), in: Capsule())
-                }
-                .buttonStyle(PressScaleButtonStyle(scale: 0.95))
-                .accessibilityLabel("切换词书与难度")
+            (isLargeText
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2))
+                : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 8))) {
+                Text("今日学习")
+                    .font(.title2.weight(.bold))
+                Label(packTitle, systemImage: "book.closed")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(isLargeText ? 2 : 1)
             }
 
-            HStack(spacing: 10) {
+            rowLayout {
                 StatPill(
                     title: "待复习",
                     value: todayDueCount > 0 ? "\(todayDueCount) 词" : "已清空",
@@ -611,7 +655,7 @@ struct ContentView: View {
             }
 
             if canReview || canLearnNew {
-                HStack(spacing: 10) {
+                rowLayout {
                     if canReview {
                         if highlightReview {
                             Button {
@@ -688,7 +732,7 @@ struct ContentView: View {
 
             if showsClassicTraining && todayMistakeCount > 0 {
                 Button {
-                    quizEntry = .mistakes
+                    openMistakePractice()
                 } label: {
                     Label("错词专练（\(todayMistakeCount) 词）", systemImage: QuizMode.mistakePractice.systemImage)
                         .font(.subheadline.weight(.semibold))
@@ -710,15 +754,13 @@ struct ContentView: View {
                 .foregroundStyle(themeColor)
             Spacer()
             Button {
-                selectionTrigger += 1
-                withAnimation(MotionTokens.resolve(MotionTokens.snappy, reduceMotion: reduceMotion)) {
-                    showsClassicTraining = false
-                }
-                speechService.stop()
+                setFlashcardsVisible(false)
             } label: {
                 Label("收起闪卡", systemImage: "chevron.up.circle")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
         }
@@ -726,15 +768,20 @@ struct ContentView: View {
     }
 
     private var practiceModesSection: some View {
-        let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+        let isLargeText = dynamicTypeSize.isAccessibilitySize
+        let columns = isLargeText
+            ? [GridItem(.flexible())]
+            : [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
                 SectionTitle(icon: "square.grid.2x2.fill", title: "更多训练模式")
                 Spacer()
-                Text("多种方式巩固记忆")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
+                if !isLargeText {
+                    Text("多种方式巩固记忆")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
             .padding(.horizontal, 2)
 
@@ -746,12 +793,7 @@ struct ContentView: View {
                     tint: themeColor,
                     badgeText: selectedChallengeMode == .standard ? nil : selectedChallengeMode.shortTitle
                 ) {
-                    selectionTrigger += 1
-                    withAnimation(MotionTokens.resolve(MotionTokens.snappy, reduceMotion: reduceMotion)) {
-                        showsClassicTraining = true
-                    }
-                    if sessionQueue.isEmpty { startNewChallenge() }
-                    else { speakCurrentWordIfNeeded() }
+                    setFlashcardsVisible(true)
                 }
 
                 PracticeModeTile(
@@ -760,14 +802,7 @@ struct ContentView: View {
                     icon: "headphones",
                     tint: .indigo
                 ) {
-                    selectionTrigger += 1
-                    if sessionQueue.isEmpty { startNewChallenge() }
-                    guard !sessionQueue.isEmpty else {
-                        todayError = "当前筛选范围没有可听学的词条。"
-                        return
-                    }
-                    audioController.startPlayback(words: sessionQueue, startIndex: currentIndex)
-                    isShowingAudioSheet = true
+                    openAudioLearning()
                 }
 
                 PracticeModeTile(
@@ -776,13 +811,7 @@ struct ContentView: View {
                     icon: "pencil.and.outline",
                     tint: .orange
                 ) {
-                    selectionTrigger += 1
-                    if sessionQueue.isEmpty { startNewChallenge() }
-                    guard !sessionQueue.isEmpty else {
-                        todayError = "当前筛选范围没有可用的练习词条。"
-                        return
-                    }
-                    quizEntry = .currentRound
+                    openRoundQuiz()
                 }
 
                 PracticeModeTile(
@@ -792,8 +821,7 @@ struct ContentView: View {
                     tint: .red,
                     badgeText: todayMistakeCount > 0 ? "\(todayMistakeCount) 词" : nil
                 ) {
-                    selectionTrigger += 1
-                    quizEntry = .mistakes
+                    openMistakePractice()
                 }
             }
         }
@@ -818,6 +846,12 @@ struct ContentView: View {
         do {
             let progress = try todayProgress(in: context)
             let words = availableWords
+            let candidates = DailyWordSelector.candidates(
+                from: words, progressMap: progress, difficulty: selectedDifficulty, scope: selectedDifficultyScope
+            )
+            homeScopeSummary = StudyScopeSummary.compute(words: words, progressMap: progress)
+            dailyCandidates = candidates
+            dailyWordID = DailyWordSelector.selectDailyWord(from: candidates, progressMap: progress)?.id
             todayDueCount = TodayPracticeState.dueWords(from: words, progress: progress).count
             todayNewCount = TodayPracticeState.newWords(
                 from: words, progress: progress, difficulty: selectedDifficulty, scope: selectedDifficultyScope
@@ -851,7 +885,8 @@ struct ContentView: View {
                 olderActiveDays: olderActiveDays,
                 dailyGoal: dailyGoal,
                 accentThemeRawValue: accentThemeRawValue,
-                hideDailyWordTranslation: hideWidgetTranslation
+                hideDailyWordTranslation: hideWidgetTranslation,
+                dailyWordCandidates: candidates
             )
             WidgetSnapshotStore.save(snapshot)
         } catch {
@@ -967,7 +1002,9 @@ struct ContentView: View {
                         .padding(.vertical, 2.5)
                         .background(themeColor, in: Capsule())
 
-                    Text("\(selectedLanguage.title) · \(selectedDifficulty.shortTitle)")
+                    Text(dynamicTypeSize.isAccessibilitySize
+                        ? selectedLanguage.title
+                        : "\(selectedLanguage.title) · \(selectedDifficulty.shortTitle)")
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.primary)
                         .lineLimit(1)

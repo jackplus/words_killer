@@ -236,7 +236,8 @@ struct StatPill: View {
                 .lineLimit(1)
         }
         .frame(maxWidth: .infinity)
-        .frame(height: 56)
+        .padding(.vertical, 6)
+        .frame(minHeight: 56) // grows with Dynamic Type instead of clipping
         .background(
             color.opacity(colorScheme == .dark ? 0.16 : 0.10),
             in: RoundedRectangle(cornerRadius: 12, style: .continuous)

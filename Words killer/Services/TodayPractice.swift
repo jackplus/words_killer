@@ -41,7 +41,7 @@ struct TodayPracticeState: Codable {
     ) -> [WordItem] {
         words.filter { word in
             guard (progress[word.id]?.reviewCount ?? 0) == 0 else { return false }
-            return scope == .exact ? word.difficulty == difficulty : word.difficulty.index <= difficulty.index
+            return scope.includes(word.difficulty, selected: difficulty)
         }
         .sorted { left, right in
             let leftFavorite = progress[left.id]?.isFavorite == true

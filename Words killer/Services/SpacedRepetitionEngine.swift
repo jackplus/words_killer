@@ -66,6 +66,11 @@ enum DifficultyScope: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
+    /// Whether a word at `level` belongs to the practice range anchored at `selected`.
+    nonisolated func includes(_ level: DifficultyLevel, selected: DifficultyLevel) -> Bool {
+        self == .exact ? level == selected : level.index <= selected.index
+    }
+
     var title: String {
         switch self {
         case .exact: "仅当前级别"
