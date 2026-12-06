@@ -12,7 +12,11 @@ Words Killer 无需注册或登录。开发者不通过本应用收集或接收�
 
 ### 儿童模式
 
-儿童模式的句子学习进度与单词贴纸同样只保存在本机 SwiftData 数据库，每日句数和所选模式保存在 UserDefaults 中。儿童模式不需要账号，不收集姓名、年龄或任何个人信息，不包含广告、外部链接或购买；退出儿童模式及打开家长面板需通过家长验证。
+儿童模式的句子学习进度与单词贴纸同样只保存在本机 SwiftData 数据库，每日句数和所选模式保存在 UserDefaults 中。儿童模式不需要账号，不收集姓名、年龄或任何个人信息，不包含广告或外部链接。退出儿童模式、打开家长面板，以及访问购买或恢复购买界面，均需通过家长验证。
+
+### 免费时长与应用内购买
+
+成人和儿童模式共用的每日使用时长保存在本机 UserDefaults。应用使用 Apple 的 StoreKit 获取商品、处理付款及恢复购买。账户和付款信息由 Apple 处理，开发者不接收这些信息。购买或恢复购买可能需要联网，学习时长和学习内容不会随购买发送。
 
 ### 语音与提醒
 
@@ -41,7 +45,9 @@ Words Killer requires no account. The developer does not collect or receive pers
 
 Progress, favorites, custom/imported words and review events are stored locally using SwiftData. Preferences are stored in UserDefaults. There is no developer-operated server or in-app cloud sync.
 
-Kids Mode sentence progress and word stickers are likewise stored only on the device; its daily amount and the chosen mode are stored in UserDefaults. Kids Mode requires no account, collects no names, ages or other personal information, and contains no ads, external links or purchases. Leaving Kids Mode or opening the parent panel requires a parental check.
+Kids Mode sentence progress and word stickers are likewise stored only on the device; its daily amount and the chosen mode are stored in UserDefaults. Kids Mode requires no account, collects no names, ages or other personal information, and contains no ads or external links. Leaving Kids Mode, opening the parent panel, or accessing purchases or purchase restoration requires a parental check.
+
+The daily time allowance shared by Adult Mode and Kids Mode is stored locally in UserDefaults. The app uses Apple StoreKit for product information, payment, and purchase restoration. Apple handles account and payment information and does not share it with the developer. Purchases or restoration may require an internet connection. Study activity and content are not sent with the purchase.
 
 Speech uses Apple system voices and works offline when the required voices are installed. Downloading missing voices in system settings may require internet access. Optional study reminders use local notifications with your permission, not remote push notifications.
 
